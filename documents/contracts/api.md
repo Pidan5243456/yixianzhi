@@ -12,7 +12,7 @@ JSON 请求/响应，最大 30 MiB。用户接口要求 Authorization: Bearer <t
 
 | 方法与路径 | 输入 | 响应/约束 |
 |---|---|---|
-| GET /api/health | 无 | ok,service=yixianzhi,syncVersion=2,dataVersion=3,demo,aiReady |
+| GET /api/health | 无 | ok,service=yixianzhi,syncVersion=2,dataVersion=3,demo,aiReady,byokSupported |
 | POST /api/auth/send-code | email,purpose=login 或 delete | ok；delete 须登录；非生产演示可返回 devCode |
 | POST /api/auth/login | email,code | email,token,generation；验证码单次消费 |
 | POST /api/auth/logout | {} | 撤销当前会话 |
@@ -24,11 +24,12 @@ JSON 请求/响应，最大 30 MiB。用户接口要求 Authorization: Bearer <t
 | POST /api/media/collect | {} | deleted 数量 |
 | POST /api/sync/pull | clientDataVersion:3,cursor?,watermark?,limit? | entities,cursor,watermark,hasMore,syncVersion |
 | POST /api/sync/push | clientDataVersion:3,mutationId,changes | 每条 status=ok/conflict 与 current；批次最多 100 |
-| GET /api/ai/capabilities | 无 | protocol:1,capabilities，每项 available/reason/connectionVerified:false |
-| POST /api/ai/operations | kind,input,actionId,retry? | HTTP 202，operationId,kind,status,updatedAt 及完成结果 |
+| GET /api/ai/capabilities | 可选 BYOK 请求头 | protocol:1,byokSupported,providers,capabilities，每项 available/mode?/provider?/reason/connectionVerified:false |
+| POST /api/ai/cloud/test | BYOK 请求头，{} | 轻量只读连通性检测（不生图），返回 ok,provider,label,visionModel,imageModel,cutoutMode |
+| POST /api/ai/operations | kind,input,actionId,retry?，可选 BYOK 请求头 | HTTP 202，operationId,kind,status,updatedAt 及完成结果 |
 | GET /api/ai/operations | 无 | 当前账号最近 100 个 operations |
 | GET /api/ai/operations/:id | 操作 ID | 状态和完成结果；已删试穿返回 deleted |
-| POST /api/ai/operations/:id/retry | actionId | 显式重试，HTTP 202；保留原 ID |
+| POST /api/ai/operations/:id/retry | actionId，可选 BYOK 请求头 | 显式重试，HTTP 202；保留原 ID |
 | POST /api/segment/start | image,requestId,actionId,retry? | jobId；图片可为已上传引用 |
 | POST /api/segment/result | jobId,got? | status,error?,targets；got 为已取目标索引 |
 | POST /api/segment/retry | jobId,index,actionId | 操作状态；-1 整体/全部失败项，非负为指定目标 |
@@ -36,7 +37,7 @@ JSON 请求/响应，最大 30 MiB。用户接口要求 Authorization: Bearer <t
 | POST /api/track | event,session_id,page,props | 匿名或无统计授权时忽略 |
 | GET /api/admin/stats | days? | 管理员 Bearer ADMIN_TOKEN，最多 30 日 |
 
-aiReady 反映本地 TRYON 的配置及预算开关满足，不证明实际连接、账号授权或模型效果。每项能力以 capabilities 为准。CORS 允许 APK localhost origin 和 ALLOWED_ORIGINS；CORS 不代替鉴权。
+aiReady 反映本地或服务端云端 TRYON 的配置满足；byokSupported=true 表示支持用户自填云端 API Key。每项能力以 capabilities 为准。BYOK 请求头仅在请求期间内存解析，支持 `X-AI-Provider`（`dashscope`/`openrouter`/`gemini`/`openai`/`openai_compat`）、`X-AI-Api-Key`、`X-AI-Base-Url`（百炼业务空间专属域名或自定义兼容接口，强校验公网 HTTPS 且禁止内网/本机地址）、`X-AI-Cutout-Key`（可选独立抠图 Key）、`X-AI-Vision-Model`、`X-AI-Image-Model`；密钥永不写入 SQLite、同步快照、备份或日志。CORS 允许 APK localhost origin 和 ALLOWED_ORIGINS；CORS 不代替鉴权。
 
 ## 同步结构
 

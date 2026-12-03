@@ -1,5 +1,15 @@
 # 最近验证记录
 
+## 1.5.2 云端 BYOK 与裁剪/试穿优化 · 2026-11-29
+
+新增云端 BYOK 网关（`server/ai/cloud-gateway.js`）、设置页本机密钥配置 UI、`POST /api/ai/cloud/test`、`sharp` 边缘去白底居中裁剪与增强试穿提示词。
+
+| 检查 | 结果 | 范围 |
+|---|---|---|
+| `npm run build:web` | 通过 | 重建 `www/` 静态页面资源 |
+| `npm test` | 48/48 通过 | 原 44 项全过 + 新增 `tests/cloud-byok.test.cjs` 4 项（SSRF 防护、去白底与同尺寸标准化、能力/连通性测试、完整 BYOK INSPECT→CUTOUT→TRYON→RECOMMEND 链路及 SQLite 零密钥落库验证） |
+| 真实云端 Key 联调与真机 | 未执行 | 自动化使用拦截式外部响应替身，未向真实付费接口发起调用 |
+
 ## 1.5.1 文案更新 · 2026-11-22
 
 当前版本1.5.1 / Android code9。使用 humanizer 检查13个产品页面及动态提示；本次仅调整文字和版本标记，没有变更业务逻辑、数据结构或接口。

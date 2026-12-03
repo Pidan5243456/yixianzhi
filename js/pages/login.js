@@ -1,4 +1,21 @@
-  if (AppAPI.demo) document.querySelector('.login-tip').textContent = '本地演示：资料保存在本机，未开启真实 AI';
+  if (AppAPI.demo) {
+    document.querySelector('.login-tip').textContent = '单机模式：资料存于本机，在设置填入云端 API Key 即可使用真实 AI';
+    const quick = $('#btnStandalone');
+    if (quick) {
+      quick.hidden = false;
+      quick.addEventListener('click', async () => {
+        quick.disabled = true; quick.textContent = '正在进入…';
+        try {
+          await LocalState.activate('local@yixianzhi.app', '', null);
+          savedToast('已进入单机版');
+          setTimeout(() => AppNav.go(Store.get().onboarded ? 'home.html' : 'onboarding.html'), 300);
+        } catch (e) {
+          quick.disabled = false; quick.textContent = '直接进入单机版（免后端，支持云端 Key）';
+          toast(e.message || '进入失败，请重试');
+        }
+      });
+    }
+  }
 
   renderStatusbar();
 

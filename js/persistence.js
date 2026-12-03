@@ -60,6 +60,7 @@ const LocalState = window.LocalState = {
   },
   async erase(){await this.drain();await this.flush();this.locked=true;this.epoch++;CloudSync.reset();const key=this.key;
     await new Promise((ok,no)=>{const tx=this.db.transaction(['snapshots','media'],'readwrite');for(const name of ['snapshots','media']){const r=tx.objectStore(name).openCursor();r.onsuccess=()=>{const c=r.result;if(c){if(c.key===key||String(c.key).startsWith(key+'|'))c.delete();c.continue();}};}tx.oncomplete=ok;tx.onerror=()=>no(tx.error);});
+    if(window.AIConfig)AIConfig.clear();
     MediaCache.reset();localStorage.removeItem('yxz-active-account');location.replace('login.html');
   },
   async logout() {

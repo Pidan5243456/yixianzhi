@@ -134,6 +134,53 @@ function mapScene(s) {
   return ["通勤", "约会", "旅行", "日常"].includes(s) ? s : "其他";
 }
 
+/* 单件衣物照片检查（INSPECT purpose=garment） */
+function garmentInspectPrompt(target) {
+  return `你是电子衣橱单件衣物准入检查模型。目标品类为「${target}」。
+请判断输入图片是否适合作为单件「${target}」进行去背景裁剪或虚拟试穿，并给出简短标签建议。
+
+判定规则：
+1. 若图片清晰展示单件主要「${target}」（平铺、挂拍、商品图或明确主体），status="passed"。
+2. 若画面同时包含多件可独立拆分的衣物、整套穿搭难以确定单件、或多人合影，status="needs_selection"。
+3. 若画面无衣物、严重模糊/遮挡、纯文字截图、动漫二次元或与目标品类明显不符，status="rejected"。
+4. reason 控制在 30 字以内，面向普通用户说明原因。
+5. suggestions 仅填 category（上衣/下装/鞋子/连体裙）、color（简短颜色中文）、warmth（light/medium/warm 之一）。
+
+只输出纯 JSON，不要代码块和多余文字：
+{"status":"passed","reason":"单件衣物轮廓清晰","suggestions":{"category":"${target}","color":"白色","warmth":"light"}}`;
+}
+
+/* 增强版虚拟试穿提示词（融合场景/温度上下文与未选部位锁定） */
+function tryonPrompt({ garments, scene, context, combinedTopBottom = false }) {
+  const listDesc = combinedTopBottom
+    ? "第2张是白底套装平铺参考图（上方是要穿的上衣，下方是要穿的下装），第3张是要穿的鞋子"
+    : garments.map((g, i) => `第${i + 2}张是${g.label}`).join("，");
+  const wearDesc = garments.map((g) => `这${g.label === "鞋子" ? "双" : "件"}${g.label}`).join("、");
+  const cats = new Set(garments.map((g) => g.label));
+  const keepParts = [];
+  if (!cats.has("连体裙")) {
+    if (!cats.has("上衣")) keepParts.push("原图上衣");
+    if (!cats.has("下装")) keepParts.push("原图下装");
+  }
+  if (!cats.has("鞋子")) keepParts.push("原图鞋子");
+  const keepRule = keepParts.length ? `未替换的部位（${keepParts.join("、")}）必须保持与第1张照片完全一致，不要擅自改动。` : "";
+  const temp = context && Number.isFinite(Number(context.temperature)) ? `${context.temperature}°C` : "";
+  const ctxScene = (context && context.scene) || scene || "";
+  const ctxNote = (ctxScene || temp)
+    ? `穿搭语境：${[ctxScene ? `${ctxScene}场景` : "", temp ? `气温约${temp}` : ""].filter(Boolean).join("，")}，请保持符合该面料厚薄与穿着层次的自然垂坠感。`
+    : "";
+  return (
+    `第1张是目标人物全身照。${listDesc}。` +
+    `请生成一张第1张人物同时穿着${wearDesc}的高清写实全身照。` +
+    `严格要求：` +
+    `1. 完整锁定第1张人物本人的面部五官、肤色、发型、身材比例、站姿、手部动作、拍摄视角、纯色或实景背景及环境光线，不得换脸或改变人物身份；` +
+    `2. 忠实还原每件参考单品的颜色、领口、袖长、版型剪裁、印花图案与面料质感，衣物自然贴合人体结构并呈现真实褶皱与阴影；` +
+    `3. 若包含鞋子，需自然穿在双脚上并保持正确透视与地面接触阴影；` +
+    `4. ${keepRule}` +
+    `5. ${ctxNote}自动合理补全原衣物被遮挡或轮廓重叠的区域，输出干净自然、无水印、无拼贴痕迹的写实全身照片。`
+  );
+}
+
 /* 模型5 · 搭配推荐（读衣橱标签，选出一套协调的搭配） */
 function recommendPrompt(wardrobe, aroundId) {
   return `你是穿搭搭配助手。根据下面的衣橱清单，选出一套颜色和风格协调的搭配。
@@ -152,4 +199,4 @@ ${aroundId ? `2. 必须包含 id 为 "${aroundId}" 的单品，围绕它来搭�
 { "items": ["id1", "id2", "id3"], "reason": "20字以内的搭配理由" }`;
 }
 
-module.exports = { QC_PROMPT, DETECT_PROMPT, GEN_PROMPTS, flatImagePrompt, TAG_PROMPT, CAT_MAP, mapScene, recommendPrompt };
+module.exports = { QC_PROMPT, DETECT_PROMPT, GEN_PROMPTS, flatImagePrompt, TAG_PROMPT, CAT_MAP, mapScene, garmentInspectPrompt, tryonPrompt, recommendPrompt };

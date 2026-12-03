@@ -19,7 +19,7 @@ function assertCurrent(ctx=context.getStore()){
  if(!ctx)throw fail('缺少 AI 操作上下文',503);require('./auth').requireGeneration(ctx.owner,ctx.generation);
  const row=owned(ctx.owner,ctx.id);if(row.cycle!==ctx.cycle||!['queued','running'].includes(row.status))throw fail('任务状态已变更',409);return ctx;
 }
-function start(owner,kind,input,fn,{retry=false,renewExpired=false}={}){
+function start(owner,kind,input,fn,{retry=false,renewExpired=false,byok=false}={}){
  ensureUser(owner);const generation=require('./auth').generation(owner);
  const clean={...input};delete clean.retry;delete clean.requestId;
  const digest=fingerprint(clean);
@@ -39,7 +39,7 @@ function start(owner,kind,input,fn,{retry=false,renewExpired=false}={}){
   if(!old||expired)db.prepare('INSERT OR REPLACE INTO operation_inputs VALUES(?,?,?)').run(id,JSON.stringify(clean),now+7*86400000);
   created=true;return owned(owner,id);
  });
- if(created)setImmediate(()=>context.run({owner,id:row.id,cycle:row.cycle,generation},async()=>{
+ if(created)setImmediate(()=>context.run({owner,id:row.id,cycle:row.cycle,generation,byok:!!byok},async()=>{
   try{
    assertCurrent();db.prepare("UPDATE ai_operations SET status='running',updated_at=? WHERE id=? AND cycle=?").run(Date.now(),row.id,row.cycle);
    const result=await fn(row.id);assertCurrent();
@@ -52,26 +52,32 @@ async function boundedResponse(response,max=8*1024*1024){if(Number(response.head
 async function providerFetch(provider,url,options){
  if(demo())throw fail('演示模式禁止供应商调用',503,'DEMO_NO_PROVIDER');
  const ctx=assertCurrent();requireConsent(ctx.owner);
- const body=JSON.parse(options.body),model=body.model,maximum=integer('AI_MAX_'+provider.toUpperCase()+'_MICRO_USD');
- const globalLimit=integer('AI_GLOBAL_DAILY_MICRO_USD'),userLimit=integer('AI_USER_DAILY_MICRO_USD');
- if(!maximum||!globalLimit||!userLimit)throw fail('AI 预算尚未配置或已关闭',503,'BUDGET_DISABLED');
- if(Buffer.byteLength(options.body)>20*1024*1024)throw fail('AI 请求过大',413);
+ const body=typeof options.body==='string'?JSON.parse(options.body):{},model=String(body.model||provider);
+ let maximum=0,globalLimit=0,userLimit=0;
+ if(!ctx.byok){
+  maximum=integer('AI_MAX_'+provider.toUpperCase()+'_MICRO_USD');
+  globalLimit=integer('AI_GLOBAL_DAILY_MICRO_USD');userLimit=integer('AI_USER_DAILY_MICRO_USD');
+  if(!maximum||!globalLimit||!userLimit)throw fail('AI 预算尚未配置或已关闭',503,'BUDGET_DISABLED');
+ }
+ if(typeof options.body==='string'&&Buffer.byteLength(options.body)>20*1024*1024)throw fail('AI 请求过大',413);
  const attempt=crypto.randomUUID(),budgetDay=day();
  transaction(()=>{
   assertCurrent();requireConsent(ctx.owner);
   if(db.prepare("SELECT count(*) n FROM ai_usage WHERE status='reserved'").get().n>=integer('AI_MAX_CONCURRENCY',6))throw fail('AI 服务繁忙，请稍后重试',429);
-  const total=db.prepare('SELECT coalesce(sum(reserved),0) n FROM ai_usage WHERE budget_day=?').get(budgetDay).n;
-  const user=db.prepare('SELECT coalesce(sum(reserved),0) n FROM ai_usage WHERE budget_day=? AND owner=?').get(budgetDay,ctx.owner).n;
   const op=db.prepare('SELECT count(*) n,coalesce(sum(reserved),0) cost FROM ai_usage WHERE operation_id=?').get(ctx.id);
-  if(op.n>=integer('AI_MAX_ATTEMPTS_PER_OPERATION',16)||op.cost+maximum>integer('AI_MAX_OPERATION_MICRO_USD',1000000))throw fail('本次任务已达到尝试上限',429);
-  if(total+maximum>globalLimit||user+maximum>userLimit)throw fail('今日 AI 预算已用完',429,'BUDGET');
-  db.prepare('INSERT INTO ai_usage VALUES(?,?,?,?,?,?,?,?,NULL,?,NULL)').run(attempt,ctx.id,ctx.owner,provider,model,budgetDay,maximum,'reserved',Date.now());
+  if(op.n>=integer('AI_MAX_ATTEMPTS_PER_OPERATION',16)||(!ctx.byok&&op.cost+maximum>integer('AI_MAX_OPERATION_MICRO_USD',1000000)))throw fail('本次任务已达到尝试上限',429);
+  if(!ctx.byok){
+   const total=db.prepare('SELECT coalesce(sum(reserved),0) n FROM ai_usage WHERE budget_day=?').get(budgetDay).n;
+   const user=db.prepare('SELECT coalesce(sum(reserved),0) n FROM ai_usage WHERE budget_day=? AND owner=?').get(budgetDay,ctx.owner).n;
+   if(total+maximum>globalLimit||user+maximum>userLimit)throw fail('今日 AI 预算已用完',429,'BUDGET');
+  }
+  db.prepare('INSERT INTO ai_usage VALUES(?,?,?,?,?,?,?,?,NULL,?,NULL)').run(attempt,ctx.id,ctx.owner,ctx.byok?'byok:'+provider:provider,model,budgetDay,maximum,'reserved',Date.now());
  });
  let status='unknown',usage=null;
  try{
   const signal=options.signal?AbortSignal.any([options.signal,AbortSignal.timeout(150000)]):AbortSignal.timeout(150000);
   const response=await boundedResponse(await fetch(url,{...options,signal}));
-  const data=await response.clone().json();usage=JSON.stringify({id:data.id||data.request_id||null,tokens:data.usage?.total_tokens||null,cost:data.usage?.cost??null});status=response.ok?'returned':'rejected';return response;
+  const data=await response.clone().json().catch(()=>({}));usage=JSON.stringify({id:data.id||data.request_id||null,tokens:data.usage?.total_tokens||null,cost:data.usage?.cost??null});status=response.ok?'returned':'rejected';return response;
  }finally{db.prepare('UPDATE ai_usage SET status=?,usage=?,finished_at=? WHERE id=?').run(status,usage,Date.now(),attempt);}
 }
 db.exec("UPDATE ai_operations SET status='unknown',error='服务重启中断，重试可能再次消耗额度' WHERE status IN ('queued','running'); UPDATE ai_usage SET status='unknown' WHERE status='reserved';");

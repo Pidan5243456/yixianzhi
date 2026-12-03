@@ -117,3 +117,107 @@
   analytics.addEventListener('change',async()=>{analytics.disabled=true;try{await Consent.set('analytics',analytics.checked);}catch(e){toast(e.message);}finally{await refreshConsent();analytics.disabled=false;}});
   refreshConsent();
   renderRows();
+
+  /* 云端 AI 密钥配置（BYOK，主流云端接口通用，仅存于本机） */
+  let selectedProvider = 'dashscope';
+  function renderCloudSummary() {
+    const el = $('#cloudAIVal');
+    if (!el || !window.AIConfig) return;
+    const sum = AIConfig.summary();
+    el.textContent = sum || '未配置';
+    el.classList.toggle('add', !sum);
+  }
+  function selectProvider(p) {
+    selectedProvider = AIConfig.PROVIDERS[p] ? p : 'dashscope';
+    $$('#cloudProviderPicks .pick').forEach(b => b.classList.toggle('active', b.dataset.provider === selectedProvider));
+    const meta = AIConfig.PROVIDERS[selectedProvider];
+    $('#cloudBaseWrap').hidden = !meta.needsBase;
+    if (selectedProvider === 'dashscope') {
+      $('#cloudBaseLabel').textContent = '百炼业务空间专属域名（sk-ws- 必填，普通 sk- 留空）';
+      $('#cloudBaseUrl').placeholder = 'https://ws-xxx.cn-beijing.maas.aliyuncs.com';
+    } else if (selectedProvider === 'openai_compat') {
+      $('#cloudBaseLabel').textContent = '中转/兼容接口地址（HTTPS，例如 https://xxx/v1）';
+      $('#cloudBaseUrl').placeholder = 'https://api.example.com/v1';
+    }
+    $('#cloudVisionModel').placeholder = '默认：' + meta.visionModel;
+    $('#cloudImageModel').placeholder = '默认：' + meta.imageModel;
+  }
+  function readCloudForm() {
+    return {
+      provider: selectedProvider,
+      apiKey: $('#cloudApiKey').value.trim(),
+      baseUrl: $('#cloudBaseUrl').value.trim(),
+      visionModel: $('#cloudVisionModel').value.trim(),
+      imageModel: $('#cloudImageModel').value.trim(),
+      cutoutKey: $('#cloudCutoutKey').value.trim(),
+    };
+  }
+  $$('#cloudProviderPicks .pick').forEach(b => b.addEventListener('click', () => selectProvider(b.dataset.provider)));
+  $('#btnCloudAI').addEventListener('click', () => {
+    const cur = AIConfig.get();
+    selectProvider(cur.provider || 'dashscope');
+    $('#cloudApiKey').value = cur.apiKey || '';
+    $('#cloudBaseUrl').value = cur.baseUrl || '';
+    $('#cloudVisionModel').value = cur.visionModel || '';
+    $('#cloudImageModel').value = cur.imageModel || '';
+    $('#cloudCutoutKey').value = cur.cutoutKey || '';
+    $('#cloudTestStatus').textContent = cur.apiKey ? ('当前已保存 Key：' + AIConfig.mask(cur.apiKey)) : '';
+    openSheet('sheetCloudAI');
+  });
+  $('#btnCloudSave').addEventListener('click', () => {
+    try {
+      const saved = AIConfig.set(readCloudForm());
+      renderCloudSummary();
+      closeSheet('sheetCloudAI');
+      toast(saved.apiKey || saved.cutoutKey ? '云端 AI 配置已保存在本机' : '已清除本机 AI 配置');
+    } catch (e) {
+      toast(e.message || '配置格式有误');
+    }
+  });
+  $('#btnCloudClear').addEventListener('click', () => {
+    AIConfig.clear();
+    renderCloudSummary();
+    $('#cloudApiKey').value = '';
+    $('#cloudBaseUrl').value = '';
+    $('#cloudVisionModel').value = '';
+    $('#cloudImageModel').value = '';
+    $('#cloudCutoutKey').value = '';
+    $('#cloudTestStatus').textContent = '已清除本机密钥';
+    toast('已清除本机密钥');
+  });
+  $('#btnCloudTest').addEventListener('click', async () => {
+    const status = $('#cloudTestStatus'), btn = $('#btnCloudTest');
+    const cfg = readCloudForm();
+    if (!cfg.apiKey) { toast('请先输入 API Key'); return; }
+    btn.disabled = true; status.textContent = '正在检测云端接口并识别可用模型…';
+    try {
+      let data;
+      if (AppAPI.demo && window.CloudDirect) {
+        data = await CloudDirect.testConnection(cfg);
+      } else {
+        const r = await AppAPI.request('/api/ai/cloud/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...AIConfig.headers(cfg) },
+          body: '{}',
+        });
+        data = await r.json().catch(() => ({}));
+        if (!r.ok) throw Error(data.error || ('HTTP ' + r.status));
+      }
+      // Auto-fill blank model inputs with best detected models from user's account
+      if (!$('#cloudVisionModel').value.trim() && data.suggested?.visionModel) {
+        $('#cloudVisionModel').value = data.suggested.visionModel;
+      }
+      if (!$('#cloudImageModel').value.trim() && data.suggested?.imageModel) {
+        $('#cloudImageModel').value = data.suggested.imageModel;
+      }
+      const vModel = $('#cloudVisionModel').value.trim() || data.visionModel;
+      const iModel = $('#cloudImageModel').value.trim() || data.imageModel;
+      const extra = data.modelCount ? `，共检测到 ${data.modelCount} 个模型` : '';
+      status.textContent = `连接成功：${data.label}${extra}（视觉 ${vModel} / 生图 ${iModel}）`;
+    } catch (e) {
+      status.textContent = '测试失败：' + e.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  renderCloudSummary();

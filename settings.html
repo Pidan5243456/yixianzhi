@@ -107,7 +107,17 @@
       <div id="fieldRows"></div>
     </div>
 
-    <div class="sgroup"><a class="srow" href="connection.html"><span class="sl">服务连接与同步</span><span>›</span></a></div>
+    <div class="sgroup">
+      <a class="srow" href="connection.html"><span class="sl">服务连接与同步</span><svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></a>
+      <button class="srow" id="btnCloudAI" type="button">
+        <span>
+          <span class="sl">云端 AI 密钥配置</span>
+          <span class="ssub" style="display:block">填写自己的云端 API Key，解锁裁剪抠图与 AI 试穿</span>
+        </span>
+        <span class="sv add" id="cloudAIVal">未配置</span>
+        <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>
+      </button>
+    </div>
     <!-- 关于与协议 -->
     <div class="sgroup rise d2">
       <button class="srow" onclick="openSheet('sheetAbout')">
@@ -153,6 +163,42 @@
     <button class="sheet-x" onclick="closeSheet('sheetEdit')" aria-label="关闭"><span data-icon="x"></span></button>
   </div>
   <div id="sheetBody"></div>
+</div>
+
+<!-- 云端 AI 密钥配置 sheet（仅保存在当前设备本机） -->
+<div class="sheet-mask" id="mask-sheetCloudAI" onclick="closeSheet('sheetCloudAI')"></div>
+<div class="sheet" id="sheetCloudAI">
+  <div class="sheet-grab"></div>
+  <div class="sheet-title">云端 AI 密钥配置
+    <button class="sheet-x" onclick="closeSheet('sheetCloudAI')" aria-label="关闭"><span data-icon="x"></span></button>
+  </div>
+  <p style="font-size:12.5px;color:var(--muted);line-height:1.65;margin-bottom:10px">密钥仅保存在本机当前账号分区，不同步云端、不写入备份文件。浏览与手动搭配不会调用 AI。</p>
+  <div class="group-label">云端服务商（主流接口通用）</div>
+  <div class="picks-wrap" id="cloudProviderPicks">
+    <button type="button" class="pick" data-provider="dashscope">阿里云百炼</button>
+    <button type="button" class="pick" data-provider="openrouter">OpenRouter</button>
+    <button type="button" class="pick" data-provider="gemini">Google Gemini</button>
+    <button type="button" class="pick" data-provider="openai">OpenAI 官方</button>
+    <button type="button" class="pick" data-provider="openai_compat">自定义中转 / 兼容</button>
+  </div>
+  <div class="group-label" style="margin-top:14px">API Key</div>
+  <div class="field" style="margin-top:6px"><input id="cloudApiKey" type="password" autocomplete="off" placeholder="粘贴你的云端 API Key"></div>
+  <div id="cloudBaseWrap" hidden>
+    <div class="group-label" id="cloudBaseLabel" style="margin-top:12px">自定义接口地址（HTTPS）</div>
+    <div class="field" style="margin-top:6px"><input id="cloudBaseUrl" type="url" autocomplete="off" placeholder="https://api.example.com/v1"></div>
+  </div>
+  <div class="group-label" style="margin-top:12px">视觉质检/推荐模型（留空自动匹配默认）</div>
+  <div class="field" style="margin-top:6px"><input id="cloudVisionModel" type="text" autocomplete="off" placeholder="默认：qwen3.6-flash"></div>
+  <div class="group-label" style="margin-top:12px">裁剪/试穿生图模型（留空自动匹配默认）</div>
+  <div class="field" style="margin-top:6px"><input id="cloudImageModel" type="text" autocomplete="off" placeholder="默认：qwen-image-3.0"></div>
+  <div class="group-label" style="margin-top:12px">独立抠图 Key（可选，留空由主模型+本机算法去白底）</div>
+  <div class="field" style="margin-top:6px"><input id="cloudCutoutKey" type="password" autocomplete="off" placeholder="选填：已有独立抠图服务 Key"></div>
+  <p id="cloudTestStatus" role="status" style="font-size:12.5px;color:var(--ink-2);margin-top:10px;min-height:18px"></p>
+  <div style="display:flex;gap:10px;margin-top:12px">
+    <button type="button" class="btn btn-ghost" style="flex:1" id="btnCloudTest">测试连接</button>
+    <button type="button" class="btn btn-primary" style="flex:1" id="btnCloudSave">保存配置</button>
+  </div>
+  <button type="button" class="btn btn-ghost btn-block" style="margin-top:10px;color:var(--danger)" id="btnCloudClear">清除本机密钥</button>
 </div>
 
 <!-- 关于衣先知 -->

@@ -1,0 +1,3453 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "衣先知 HTTP 接口",
+    "version": "1.5.2",
+    "description": "衣先知 1.5.2 HTTP 接口契约：在 1.5.1 基础上新增云端自带 API Key（BYOK）请求头支持、POST /api/ai/cloud/test 连通性检测、sharp 裁剪去白底标准化与增强试穿提示词。"
+  },
+  "externalDocs": {
+    "description": "GitHub 1.5.1 接口契约",
+    "url": "https://github.com/Pidan5243456/yixianzhi/blob/dea00824e50c646dd7b016e0608d92b5fca9df2c/documents/contracts/api.md"
+  },
+  "tags": [
+    {
+      "name": "服务状态"
+    },
+    {
+      "name": "账号与认证"
+    },
+    {
+      "name": "隐私授权"
+    },
+    {
+      "name": "私有媒体"
+    },
+    {
+      "name": "增量同步"
+    },
+    {
+      "name": "AI 异步任务"
+    },
+    {
+      "name": "旧版兼容"
+    },
+    {
+      "name": "运营统计"
+    }
+  ],
+  "security": [
+    {
+      "sessionBearer": []
+    }
+  ],
+  "paths": {
+    "/api/health": {
+      "get": {
+        "tags": [
+          "服务状态"
+        ],
+        "operationId": "getHealth",
+        "summary": "健康检查与协议版本",
+        "description": "aiReady 反映 TRYON 配置与预算开关，实际连接需部署后验证。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "service": {
+                      "type": "string",
+                      "enum": [
+                        "yixianzhi"
+                      ]
+                    },
+                    "syncVersion": {
+                      "type": "integer",
+                      "enum": [
+                        2
+                      ]
+                    },
+                    "dataVersion": {
+                      "type": "integer",
+                      "enum": [
+                        3
+                      ]
+                    },
+                    "demo": {
+                      "type": "boolean"
+                    },
+                    "aiReady": {
+                      "type": "boolean"
+                    },
+                    "byokSupported": {
+                      "type": "boolean",
+                      "description": "是否支持用户自填云端 API Key"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "service",
+                    "syncVersion",
+                    "dataVersion",
+                    "demo",
+                    "aiReady"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/auth/send-code": {
+      "post": {
+        "tags": [
+          "账号与认证"
+        ],
+        "operationId": "sendCode",
+        "summary": "发送邮箱验证码",
+        "description": "验证码有效期 5 分钟，同邮箱和用途每 60 秒最多发送一次。purpose=delete 时会话必须属于同邮箱。devCode 只在未启用邮件的非生产演示中返回。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "devCode": {
+                      "type": "string",
+                      "pattern": "^[0-9]{6}$"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求字段或数据无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "超出频率、额度或并发限制",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "邮件、模型或预算尚未配置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
+                  },
+                  "purpose": {
+                    "type": "string",
+                    "enum": [
+                      "login",
+                      "delete"
+                    ],
+                    "default": "login"
+                  }
+                },
+                "required": [
+                  "email"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": [
+          "账号与认证"
+        ],
+        "operationId": "login",
+        "summary": "用邮箱验证码登录",
+        "description": "验证码单次消费。登录时自动建立尚不存在的账号。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "email": {
+                      "type": "string",
+                      "format": "email",
+                      "maxLength": 254
+                    },
+                    "token": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "generation": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "email",
+                    "token",
+                    "generation"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求字段或数据无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "超出频率、额度或并发限制",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$"
+                  }
+                },
+                "required": [
+                  "email",
+                  "code"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": [
+          "账号与认证"
+        ],
+        "operationId": "logout",
+        "summary": "退出当前会话",
+        "description": "撤销当前客户端使用的会话令牌。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+                "description": "此接口无需请求字段，可省略 JSON 请求体。"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/delete": {
+      "post": {
+        "tags": [
+          "账号与认证"
+        ],
+        "operationId": "deleteAccount",
+        "summary": "注销当前账号",
+        "description": "使用 purpose=delete 的专用验证码，成功后客户端清理本机数据。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求字段或数据无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "超出频率、额度或并发限制",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "type": "string",
+                    "enum": [
+                      "DELETE"
+                    ]
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$"
+                  }
+                },
+                "required": [
+                  "confirm",
+                  "code"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/consents": {
+      "get": {
+        "tags": [
+          "隐私授权"
+        ],
+        "operationId": "getConsents",
+        "summary": "查询隐私授权",
+        "description": "按当前账户返回 AI 处理和统计的授权状态。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ai_processing": {
+                      "type": "boolean"
+                    },
+                    "analytics": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ai_processing",
+                    "analytics"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "隐私授权"
+        ],
+        "operationId": "setConsent",
+        "summary": "修改隐私授权",
+        "description": "发送布尔值 granted，授权键由 purpose 指定。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "purpose": {
+                      "type": "string",
+                      "enum": [
+                        "ai_processing",
+                        "analytics"
+                      ]
+                    },
+                    "granted": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "enum": [
+                        1
+                      ]
+                    }
+                  },
+                  "required": [
+                    "purpose",
+                    "granted",
+                    "version"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求字段或数据无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "purpose": {
+                    "type": "string",
+                    "enum": [
+                      "ai_processing",
+                      "analytics"
+                    ]
+                  },
+                  "granted": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "purpose",
+                  "granted"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/media/upload": {
+      "post": {
+        "tags": [
+          "私有媒体"
+        ],
+        "operationId": "uploadMedia",
+        "summary": "上传私有图片",
+        "description": "接收图片 data URL；单张解码后最多 3 MiB。普通上传不触发模型。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "pattern": "^media:[a-f0-9]{64}$"
+                    }
+                  },
+                  "required": [
+                    "ref"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求字段或数据无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "超过大小或容量限制",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "image": {
+                    "type": "string",
+                    "description": "图片 data URL。"
+                  }
+                },
+                "required": [
+                  "image"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/media/{id}": {
+      "get": {
+        "tags": [
+          "私有媒体"
+        ],
+        "operationId": "getMedia",
+        "summary": "读取私有图片",
+        "description": "按 SHA-256 读取当前账号拥有的图片，返回 data URL。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "dataUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "dataUrl"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求字段或数据无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "原始输入或图片已过期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ]
+      }
+    },
+    "/api/media/collect": {
+      "post": {
+        "tags": [
+          "私有媒体"
+        ],
+        "operationId": "collectMedia",
+        "summary": "回收未引用图片",
+        "description": "回收当前账号达到回收条件的未引用图片，返回删除数量。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deleted": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "deleted"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+                "description": "此接口无需请求字段，可省略 JSON 请求体。"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sync/pull": {
+      "post": {
+        "tags": [
+          "增量同步"
+        ],
+        "operationId": "pullSync",
+        "summary": "拉取增量实体",
+        "description": "会分页返回实体。继续翻页时复用 watermark，使用前一页的 cursor。引导状态是 kind=setting、id=onboarded 的实体。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "syncVersion": {
+                      "type": "integer",
+                      "enum": [
+                        2
+                      ]
+                    },
+                    "entities": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Entity"
+                      }
+                    },
+                    "cursor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "watermark": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "hasMore": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "syncVersion",
+                    "entities",
+                    "cursor",
+                    "watermark",
+                    "hasMore"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求字段或数据无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "须升级客户端或改用现行接口",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "clientDataVersion": {
+                    "type": "integer",
+                    "enum": [
+                      3
+                    ]
+                  },
+                  "cursor": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "default": 0
+                  },
+                  "watermark": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "default": 100
+                  }
+                },
+                "required": [
+                  "clientDataVersion"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sync/push": {
+      "post": {
+        "tags": [
+          "增量同步"
+        ],
+        "operationId": "pushSync",
+        "summary": "提交增量实体",
+        "description": "同一 mutationId 重传须提交相同 changes。实体版本冲突会按条返回，不应把推送回执当成拉取游标。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "syncVersion": {
+                      "type": "integer",
+                      "enum": [
+                        2
+                      ]
+                    },
+                    "mutationId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SyncResult"
+                      }
+                    }
+                  },
+                  "required": [
+                    "syncVersion",
+                    "mutationId",
+                    "results"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求字段或数据无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "幂等、版本或输入冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "超过大小或容量限制",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "须升级客户端或改用现行接口",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "clientDataVersion": {
+                    "type": "integer",
+                    "enum": [
+                      3
+                    ]
+                  },
+                  "mutationId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "changes": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/Change"
+                    },
+                    "minItems": 1,
+                    "maxItems": 100
+                  }
+                },
+                "required": [
+                  "clientDataVersion",
+                  "mutationId",
+                  "changes"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/capabilities": {
+      "get": {
+        "tags": [
+          "AI 异步任务"
+        ],
+        "operationId": "getCapabilities",
+        "summary": "查询可用 AI 能力",
+        "description": "查询各 AI 能力（INSPECT/CUTOUT/TRYON/RECOMMEND/VALIDATE）可用状态；携带 BYOK 请求头时返回云端自带密钥能力与默认模型清单。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "protocol": {
+                      "type": "integer",
+                      "enum": [
+                        1
+                      ]
+                    },
+                    "capabilities": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "$ref": "#/components/schemas/Capability"
+                      }
+                    }
+                  },
+                  "required": [
+                    "protocol",
+                    "capabilities"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-AI-Provider",
+            "in": "header",
+            "required": false,
+            "description": "云端服务商：openrouter / dashscope / openai_compat",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "openrouter",
+                "dashscope",
+                "openai_compat"
+              ]
+            }
+          },
+          {
+            "name": "X-AI-Api-Key",
+            "in": "header",
+            "required": false,
+            "description": "用户本机云端 API Key（仅内存透传，不落库/不同步/不备份）",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AI-Base-Url",
+            "in": "header",
+            "required": false,
+            "description": "自定义兼容 HTTPS 接口根地址（仅 openai_compat，禁止内网/本机）",
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          {
+            "name": "X-AI-Cutout-Key",
+            "in": "header",
+            "required": false,
+            "description": "可选 remove.bg 专业像素级抠图 Key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AI-Vision-Model",
+            "in": "header",
+            "required": false,
+            "description": "可选覆盖视觉质检/推荐模型名",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AI-Image-Model",
+            "in": "header",
+            "required": false,
+            "description": "可选覆盖裁剪/试穿生图模型名",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/ai/operations": {
+      "post": {
+        "tags": [
+          "AI 异步任务"
+        ],
+        "operationId": "submitOperation",
+        "summary": "提交 AI 异步任务",
+        "description": "须主动触发。重传须复用 actionId 和相同请求体。真实抠图或试穿所用相片必须有对应的已通过 INSPECT 任务。",
+        "responses": {
+          "202": {
+            "description": "操作已受理，按返回的 ID 查询状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求字段或数据无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "没有访问权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "幂等、版本或输入冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "原始输入或图片已过期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "图片与照片检查凭据不匹配",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "超出频率、额度或并发限制",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "邮件、模型或预算尚未配置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SubmitINSPECT"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SubmitCUTOUT"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SubmitTRYON"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SubmitRECOMMEND"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SubmitVALIDATE"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-AI-Provider",
+            "in": "header",
+            "required": false,
+            "description": "云端服务商：openrouter / dashscope / openai_compat",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "openrouter",
+                "dashscope",
+                "openai_compat"
+              ]
+            }
+          },
+          {
+            "name": "X-AI-Api-Key",
+            "in": "header",
+            "required": false,
+            "description": "用户本机云端 API Key（仅内存透传，不落库/不同步/不备份）",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AI-Base-Url",
+            "in": "header",
+            "required": false,
+            "description": "自定义兼容 HTTPS 接口根地址（仅 openai_compat，禁止内网/本机）",
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          {
+            "name": "X-AI-Cutout-Key",
+            "in": "header",
+            "required": false,
+            "description": "可选 remove.bg 专业像素级抠图 Key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AI-Vision-Model",
+            "in": "header",
+            "required": false,
+            "description": "可选覆盖视觉质检/推荐模型名",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AI-Image-Model",
+            "in": "header",
+            "required": false,
+            "description": "可选覆盖裁剪/试穿生图模型名",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "get": {
+        "tags": [
+          "AI 异步任务"
+        ],
+        "operationId": "listOperations",
+        "summary": "列出当前账号 AI 任务",
+        "description": "最多返回最近 100 条。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operations": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Operation"
+                      },
+                      "maxItems": 100
+                    }
+                  },
+                  "required": [
+                    "operations"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/operations/{id}": {
+      "get": {
+        "tags": [
+          "AI 异步任务"
+        ],
+        "operationId": "getOperation",
+        "summary": "查询 AI 任务及结果",
+        "description": "完成后附上与类型对应的结果。已删除的试穿记录返回 deleted=true，结果图片不再返回。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            }
+          }
+        ]
+      }
+    },
+    "/api/ai/operations/{id}/retry": {
+      "post": {
+        "tags": [
+          "AI 异步任务"
+        ],
+        "operationId": "retryOperation",
+        "summary": "主动重试原有任务",
+        "description": "保留原操作 ID。原输入过期时须重新选择输入，不能盲目重发。",
+        "responses": {
+          "202": {
+            "description": "操作已受理，按返回的 ID 查询状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求字段或数据无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "没有访问权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "幂等、版本或输入冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "原始输入或图片已过期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "图片与照片检查凭据不匹配",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "超出频率、额度或并发限制",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "邮件、模型或预算尚未配置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "X-AI-Provider",
+            "in": "header",
+            "required": false,
+            "description": "云端服务商：openrouter / dashscope / openai_compat",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "openrouter",
+                "dashscope",
+                "openai_compat"
+              ]
+            }
+          },
+          {
+            "name": "X-AI-Api-Key",
+            "in": "header",
+            "required": false,
+            "description": "用户本机云端 API Key（仅内存透传，不落库/不同步/不备份）",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AI-Base-Url",
+            "in": "header",
+            "required": false,
+            "description": "自定义兼容 HTTPS 接口根地址（仅 openai_compat，禁止内网/本机）",
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          {
+            "name": "X-AI-Cutout-Key",
+            "in": "header",
+            "required": false,
+            "description": "可选 remove.bg 专业像素级抠图 Key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AI-Vision-Model",
+            "in": "header",
+            "required": false,
+            "description": "可选覆盖视觉质检/推荐模型名",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AI-Image-Model",
+            "in": "header",
+            "required": false,
+            "description": "可选覆盖裁剪/试穿生图模型名",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "actionId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,100}$"
+                  }
+                },
+                "required": [
+                  "actionId"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/segment/start": {
+      "post": {
+        "tags": [
+          "旧版兼容"
+        ],
+        "operationId": "startSplitJob",
+        "summary": "启动旧版拆图任务",
+        "description": "兼容旧拆图链路。新 App 普通入橱不经此入口。重复 requestId 不能更换图片。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jobId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "operationId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "actionId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{8,100}$"
+                    },
+                    "actionCycle": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "jobId"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求字段或数据无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "没有访问权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "幂等、版本或输入冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "原始输入或图片已过期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "超出频率、额度或并发限制",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "邮件、模型或预算尚未配置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "image": {
+                    "type": "string",
+                    "description": "图片 data URL 或本账号上传后获得的 media:<sha256> 引用。"
+                  },
+                  "requestId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "actionId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,100}$"
+                  },
+                  "retry": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "image",
+                  "requestId",
+                  "actionId"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/segment/result": {
+      "post": {
+        "tags": [
+          "旧版兼容"
+        ],
+        "operationId": "getSplitResult",
+        "summary": "读取拆图任务结果",
+        "description": "got 可提交已取用的目标索引；仍需新取的完成目标才带 item 数据。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "targets": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SplitTarget"
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "targets"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "jobId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "got": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "required": [
+                  "jobId"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/segment/retry": {
+      "post": {
+        "tags": [
+          "旧版兼容"
+        ],
+        "operationId": "retrySplit",
+        "summary": "重试拆图目标",
+        "description": "index=-1 表示重试整项或所有失败项，其他值为具体目标的零基索引。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "ok": {
+                          "type": "boolean",
+                          "enum": [
+                            false
+                          ]
+                        }
+                      },
+                      "required": [
+                        "ok"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Operation"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "ok"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求字段或数据无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "没有访问权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "幂等、版本或输入冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "原始输入或图片已过期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "超出频率、额度或并发限制",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "邮件、模型或预算尚未配置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "jobId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "index": {
+                    "type": "integer",
+                    "minimum": -1
+                  },
+                  "actionId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,100}$"
+                  }
+                },
+                "required": [
+                  "jobId",
+                  "index",
+                  "actionId"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/segment/jobs": {
+      "get": {
+        "tags": [
+          "旧版兼容"
+        ],
+        "operationId": "listSplitJobs",
+        "summary": "列出旧版拆图任务",
+        "description": "返回当前账号有存档的拆图任务摘要。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jobs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "jobId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 120
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "ts": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "format": "int64"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "status",
+                          "ts"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "jobs"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/track": {
+      "post": {
+        "tags": [
+          "运营统计"
+        ],
+        "operationId": "trackEvent",
+        "summary": "记录匿名或已授权统计事件",
+        "description": "无有效会话或未授权统计时返回 ok 并忽略记录。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "event": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "session_id": {
+                    "type": "string"
+                  },
+                  "page": {
+                    "type": "string"
+                  },
+                  "props": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/stats": {
+      "get": {
+        "tags": [
+          "运营统计"
+        ],
+        "operationId": "getAdminStats",
+        "summary": "查询后台聚合统计",
+        "description": "需要独立管理员令牌。统计时间窗为最近 1 至 30 天。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "管理员认证失败",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "adminBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30,
+              "default": 7
+            }
+          }
+        ]
+      }
+    },
+    "/api/state/pull": {
+      "post": {
+        "tags": [
+          "旧版兼容"
+        ],
+        "operationId": "pullLegacyState",
+        "summary": "拉取旧版全量快照",
+        "description": "仅供未执行首次 v2 同步迁移的账户兼容读取。已经迁移时返回 426。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "nullable": true
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "schemaVersion": {
+                      "type": "integer",
+                      "enum": [
+                        1
+                      ]
+                    },
+                    "dataVersion": {
+                      "type": "integer",
+                      "enum": [
+                        2
+                      ]
+                    },
+                    "updatedAt": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "version",
+                    "schemaVersion"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "须升级客户端或改用现行接口",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true,
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+                "description": "此接口无需请求字段，可省略 JSON 请求体。"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/state/push": {
+      "post": {
+        "tags": [
+          "旧版兼容"
+        ],
+        "operationId": "pushLegacyState",
+        "summary": "写入旧版全量快照",
+        "description": "旧兼容路径只处理 schemaVersion=1；不与当前增量协议混用。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "schemaVersion": {
+                      "type": "integer",
+                      "enum": [
+                        1
+                      ]
+                    },
+                    "dataVersion": {
+                      "type": "integer",
+                      "enum": [
+                        2
+                      ]
+                    },
+                    "updatedAt": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "version",
+                    "schemaVersion",
+                    "dataVersion",
+                    "updatedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求字段或数据无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "幂等、版本或输入冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "超过大小或容量限制",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "须升级客户端或改用现行接口",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "schemaVersion": {
+                    "type": "integer",
+                    "enum": [
+                      1
+                    ]
+                  },
+                  "state": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "expectedVersion": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "schemaVersion",
+                  "state",
+                  "expectedVersion"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/segment": {
+      "post": {
+        "tags": [
+          "旧版兼容"
+        ],
+        "operationId": "legacy_segment",
+        "summary": "旧版直接拆图（已关闭）",
+        "description": "1.5.1 不执行旧客户端的图片参数。已登录且服务已配置时返回 426，服务未配置时返回 503。现行替代为拆图任务兼容路径 /api/segment/start。",
+        "responses": {
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "须升级客户端或改用现行接口",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "邮件、模型或预算尚未配置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true
+      }
+    },
+    "/api/detect": {
+      "post": {
+        "tags": [
+          "旧版兼容"
+        ],
+        "operationId": "legacy_detect",
+        "summary": "旧版直接识别衣物（已关闭）",
+        "description": "1.5.1 不执行旧客户端的图片参数。已登录且服务已配置时返回 426，服务未配置时返回 503。现行替代为INSPECT 检查任务。",
+        "responses": {
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "须升级客户端或改用现行接口",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "邮件、模型或预算尚未配置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true
+      }
+    },
+    "/api/segment-one": {
+      "post": {
+        "tags": [
+          "旧版兼容"
+        ],
+        "operationId": "legacy_segment_one",
+        "summary": "旧版直接拆分单件（已关闭）",
+        "description": "1.5.1 不执行旧客户端的图片参数。已登录且服务已配置时返回 426，服务未配置时返回 503。现行替代为CUTOUT 去背景任务。",
+        "responses": {
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "须升级客户端或改用现行接口",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "邮件、模型或预算尚未配置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true
+      }
+    },
+    "/api/validate-photo": {
+      "post": {
+        "tags": [
+          "旧版兼容"
+        ],
+        "operationId": "legacy_validate_photo",
+        "summary": "旧版直接照片质检（已关闭）",
+        "description": "1.5.1 不执行旧客户端的图片参数。已登录且服务已配置时返回 426，服务未配置时返回 503。现行替代为INSPECT 检查任务。",
+        "responses": {
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "须升级客户端或改用现行接口",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "邮件、模型或预算尚未配置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true
+      }
+    },
+    "/api/recommend": {
+      "post": {
+        "tags": [
+          "旧版兼容"
+        ],
+        "operationId": "legacy_recommend",
+        "summary": "旧版直接推荐（已关闭）",
+        "description": "1.5.1 不执行旧客户端的图片参数。已登录且服务已配置时返回 426，服务未配置时返回 503。现行替代为RECOMMEND 推荐任务。",
+        "responses": {
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "须升级客户端或改用现行接口",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "邮件、模型或预算尚未配置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true
+      }
+    },
+    "/api/tryon": {
+      "post": {
+        "tags": [
+          "旧版兼容"
+        ],
+        "operationId": "legacy_tryon",
+        "summary": "旧版直接虚拟试穿（已关闭）",
+        "description": "1.5.1 不执行旧客户端的图片参数。已登录且服务已配置时返回 426，服务未配置时返回 503。现行替代为TRYON 试穿任务。",
+        "responses": {
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "须升级客户端或改用现行接口",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "邮件、模型或预算尚未配置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true
+      }
+    },
+    "/api/ai/cloud/test": {
+      "post": {
+        "tags": [
+          "AI 异步任务"
+        ],
+        "operationId": "testCloudAI",
+        "summary": "测试云端 AI 密钥连通性（只读不生图）",
+        "description": "校验请求头中的 BYOK 云端服务商与 API Key 是否有效。仅发起轻量只读模型列表校验，不触发图像生成，不持久化任何密钥。",
+        "parameters": [
+          {
+            "name": "X-AI-Provider",
+            "in": "header",
+            "required": false,
+            "description": "云端服务商：openrouter / dashscope / openai_compat",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "openrouter",
+                "dashscope",
+                "openai_compat"
+              ]
+            }
+          },
+          {
+            "name": "X-AI-Api-Key",
+            "in": "header",
+            "required": false,
+            "description": "用户本机云端 API Key（仅内存透传，不落库/不同步/不备份）",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AI-Base-Url",
+            "in": "header",
+            "required": false,
+            "description": "自定义兼容 HTTPS 接口根地址（仅 openai_compat，禁止内网/本机）",
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          {
+            "name": "X-AI-Cutout-Key",
+            "in": "header",
+            "required": false,
+            "description": "可选 remove.bg 专业像素级抠图 Key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AI-Vision-Model",
+            "in": "header",
+            "required": false,
+            "description": "可选覆盖视觉质检/推荐模型名",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AI-Image-Model",
+            "in": "header",
+            "required": false,
+            "description": "可选覆盖裁剪/试穿生图模型名",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "example": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "连通性检测成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "provider": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "visionModel": {
+                      "type": "string"
+                    },
+                    "imageModel": {
+                      "type": "string"
+                    },
+                    "cutoutMode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "provider",
+                    "label",
+                    "visionModel",
+                    "imageModel",
+                    "cutoutMode"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数或自定义地址无效（含 SSRF 拦截）"
+          },
+          "401": {
+            "description": "会话失效或 API Key 无效"
+          },
+          "502": {
+            "description": "云端接口返回异常"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "sessionBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "登录接口返回的会话令牌。"
+      },
+      "adminBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "管理员服务端配置的独立令牌。"
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "Ok": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ]
+      },
+      "OutfitContext": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "scene": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "temperature": {
+            "type": "number",
+            "minimum": -50,
+            "maximum": 60,
+            "nullable": true
+          }
+        }
+      },
+      "Change": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "customItems",
+              "customOutfits",
+              "models",
+              "history",
+              "favorites",
+              "wardrobe",
+              "deletedItems",
+              "processedSegmentTargets",
+              "setting"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "data": {
+            "description": "按 kind 解释。删除时可省略；成员记录为 true，设置记录视字段而定。"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "deleted",
+          "expectedVersion"
+        ]
+      },
+      "Entity": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "customItems",
+              "customOutfits",
+              "models",
+              "history",
+              "favorites",
+              "wardrobe",
+              "deletedItems",
+              "processedSegmentTargets",
+              "setting"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "data": {
+            "description": "按 kind 解释。删除时可省略；成员记录为 true，设置记录视字段而定。"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "deleted",
+          "data",
+          "version"
+        ]
+      },
+      "SyncResult": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "conflict"
+            ]
+          },
+          "current": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Entity"
+              }
+            ],
+            "nullable": true,
+            "description": "版本冲突且服务器没有对应实体时为 null。"
+          }
+        },
+        "required": [
+          "key",
+          "status",
+          "current"
+        ]
+      },
+      "Capability": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "connectionVerified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available",
+          "connectionVerified"
+        ]
+      },
+      "TryOnItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "上衣",
+              "下装",
+              "鞋子",
+              "连体裙"
+            ]
+          },
+          "image": {
+            "type": "string",
+            "description": "图片 data URL 或本账号上传后获得的 media:<sha256> 引用。"
+          },
+          "inspectionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "image",
+          "inspectionId"
+        ]
+      },
+      "Operation": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "INSPECT",
+              "CUTOUT",
+              "TRYON",
+              "RECOMMEND",
+              "VALIDATE",
+              "SPLIT"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "format": "int64"
+          },
+          "actionId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,100}$"
+          },
+          "actionCycle": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "error": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string",
+            "pattern": "^media:[a-f0-9]{64}$"
+          },
+          "inspection": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "rejected",
+              "needs_selection"
+            ]
+          },
+          "suggestions": {
+            "type": "object",
+            "properties": {
+              "category": {
+                "type": "string"
+              },
+              "color": {
+                "type": "string"
+              },
+              "warmth": {
+                "type": "string"
+              }
+            }
+          },
+          "itemId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            }
+          },
+          "record": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "mock": {
+            "type": "boolean"
+          },
+          "pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "operationId",
+          "kind",
+          "status",
+          "updatedAt"
+        ]
+      },
+      "SplitTarget": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "done",
+              "fail"
+            ]
+          },
+          "error": {
+            "type": "string"
+          },
+          "item": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "state"
+        ]
+      },
+      "SubmitINSPECT": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "INSPECT"
+            ]
+          },
+          "actionId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,100}$"
+          },
+          "input": {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "string",
+                "description": "图片 data URL 或本账号上传后获得的 media:<sha256> 引用。"
+              },
+              "purpose": {
+                "type": "string",
+                "enum": [
+                  "person",
+                  "garment"
+                ]
+              },
+              "target": {
+                "type": "string",
+                "enum": [
+                  "full_body",
+                  "上衣",
+                  "下装",
+                  "鞋子",
+                  "连体裙"
+                ]
+              }
+            },
+            "required": [
+              "image",
+              "purpose",
+              "target"
+            ]
+          },
+          "retry": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "actionId",
+          "input"
+        ]
+      },
+      "SubmitCUTOUT": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "CUTOUT"
+            ]
+          },
+          "actionId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,100}$"
+          },
+          "input": {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "string",
+                "description": "图片 data URL 或本账号上传后获得的 media:<sha256> 引用。"
+              },
+              "target": {
+                "type": "string",
+                "enum": [
+                  "上衣",
+                  "下装",
+                  "鞋子",
+                  "连体裙"
+                ]
+              },
+              "itemId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "inspectionId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              }
+            },
+            "required": [
+              "image",
+              "target",
+              "itemId",
+              "inspectionId"
+            ]
+          },
+          "retry": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "actionId",
+          "input"
+        ]
+      },
+      "SubmitTRYON": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "TRYON"
+            ]
+          },
+          "actionId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,100}$"
+          },
+          "input": {
+            "type": "object",
+            "properties": {
+              "modelImage": {
+                "type": "string",
+                "description": "图片 data URL 或本账号上传后获得的 media:<sha256> 引用。"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TryOnItem"
+                },
+                "minItems": 1,
+                "maxItems": 4
+              },
+              "inspectionId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "modelId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "outfitId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "scene": {
+                "type": "string"
+              },
+              "context": {
+                "$ref": "#/components/schemas/OutfitContext"
+              }
+            },
+            "required": [
+              "modelImage",
+              "items",
+              "inspectionId"
+            ]
+          },
+          "retry": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "actionId",
+          "input"
+        ]
+      },
+      "SubmitRECOMMEND": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "RECOMMEND"
+            ]
+          },
+          "actionId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,100}$"
+          },
+          "input": {
+            "type": "object",
+            "properties": {
+              "wardrobe": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "category": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "custom": {
+                      "type": "boolean"
+                    },
+                    "gender": {
+                      "type": "string"
+                    },
+                    "labels": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "category"
+                  ]
+                },
+                "minItems": 1,
+                "maxItems": 1000
+              },
+              "around": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "context": {
+                "$ref": "#/components/schemas/OutfitContext"
+              }
+            },
+            "required": [
+              "wardrobe"
+            ]
+          },
+          "retry": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "actionId",
+          "input"
+        ]
+      },
+      "SubmitVALIDATE": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "VALIDATE"
+            ]
+          },
+          "actionId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,100}$"
+          },
+          "input": {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "string",
+                "description": "图片 data URL 或本账号上传后获得的 media:<sha256> 引用。"
+              }
+            },
+            "required": [
+              "image"
+            ]
+          },
+          "retry": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "actionId",
+          "input"
+        ]
+      }
+    }
+  }
+}

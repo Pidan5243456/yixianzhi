@@ -19,11 +19,24 @@ const AI = {
       await new Promise(r=>setTimeout(r,1500));const r=await AppAPI.request('/api/ai/operations/'+encodeURIComponent(id));op=await r.json();if(!r.ok)throw Error(op.error||'任务查询失败');
     }throw Error('任务仍在处理，可稍后在试穿记录查看');
   },
-  async capabilities(){if(AppAPI.demo)return {TRYON:{available:false,reason:'本地模式仅支持搭配拼图'},CUTOUT:{available:false,reason:'本地模式未连接图片处理服务'},INSPECT:{available:false},RECOMMEND:{available:false}};
-    try{const r=await AppAPI.request('/api/ai/capabilities');if(!r.ok)throw Error();return (await r.json()).capabilities;}catch{return Object.fromEntries(['TRYON','CUTOUT','INSPECT','RECOMMEND'].map(k=>[k,{available:false,reason:'AI 服务暂时无法连接'}]));}},
+  async capabilities(){
+    if(AppAPI.demo){
+      if(window.AIConfig&&AIConfig.configured()&&window.CloudDirect){
+        const c=AIConfig.get(),hasMain=!!c.apiKey,hasCut=!!(c.apiKey||c.cutoutKey);
+        return {
+          INSPECT:{available:hasMain,mode:'direct',provider:c.provider,reason:hasMain?'':'请填写云端 API Key'},
+          CUTOUT:{available:hasCut,mode:'direct',provider:c.provider,reason:hasCut?'':'请填写云端 API Key 或抠图 Key'},
+          TRYON:{available:hasMain,mode:'direct',provider:c.provider,reason:hasMain?'':'请填写云端 API Key'},
+          RECOMMEND:{available:hasMain,mode:'direct',provider:c.provider,reason:hasMain?'':'请填写云端 API Key'},
+        };
+      }
+      return {TRYON:{available:false,reason:'本地模式仅支持搭配拼图（可在设置中填入云端 Key 开启）'},CUTOUT:{available:false,reason:'请在设置中填入云端 API Key 开启去背景'},INSPECT:{available:false},RECOMMEND:{available:false}};
+    }
+    try{const r=await AppAPI.request('/api/ai/capabilities',{headers:window.AIConfig?AIConfig.headers():{}});if(!r.ok)throw Error();return (await r.json()).capabilities;}catch{return Object.fromEntries(['TRYON','CUTOUT','INSPECT','RECOMMEND'].map(k=>[k,{available:false,reason:'AI 服务暂时无法连接'}]));}},
   async requireCapability(kind){const guard=this.guard(),cap=(await this.capabilities())[kind];guard();if(!cap?.available)throw Error(cap?.reason||'此 AI 功能暂不可用');},
   async inspect(image,purpose,target){const r=await this.operation('INSPECT',{image,purpose,target});if(r.inspection!=='passed')throw Error((r.inspection==='needs_selection'?'照片里有多件衣物或多个人，请换一张只拍一件衣服或一个人的照片。':'这张照片不适合继续处理。')+(r.reason||''));return r.operationId;},
   async cutout(item){const guard=this.guard();await this.requireCapability('CUTOUT');guard();if(!confirm('先检查照片，再去背景；这两步都可能消耗额度。有可复用的检查结果时会直接使用；重新检查仍可能消耗额度。继续？'))throw Object.assign(Error('已取消'),{handled:true});
+    if(AppAPI.demo&&window.AIConfig&&AIConfig.configured()&&window.CloudDirect){await Consent.ensure();guard();return CloudDirect.cutout(item);}
     const key=LocalState.key,epoch=LocalState.epoch;await CloudSync.run();if(key!==LocalState.key||epoch!==LocalState.epoch||LocalState.locked)throw Error('账号已切换');
     const input={image:item.originalImage||item.dataUrl,purpose:'garment',target:item.cat,itemId:item.id};input.inspectionId=await this.inspect(input.image,'garment',item.cat);if(key!==LocalState.key||epoch!==LocalState.epoch||LocalState.locked)throw Error('账号已切换');return this.operation('CUTOUT',input);},
   _online: null,   // 后端是否在线（null=未探测）
@@ -43,6 +56,7 @@ const AI = {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...(sid ? { "X-Sid": sid } : {}),
           "X-Page": location.pathname.split("/").pop() || "",
+          ...(window.AIConfig ? AIConfig.headers() : {}),
         },
         body: JSON.stringify(body),
         signal: ctrl.signal,
@@ -128,6 +142,12 @@ const AI = {
         throw e;
       }
     }
+    if (window.AIConfig && AIConfig.get().apiKey && window.CloudDirect) {
+      await this.requireCapability('TRYON'); entryGuard();
+      if(!confirm('将通过你配置的云端服务检查照片并生成试穿图，可能消耗云端额度。继续？'))throw Object.assign(Error('已取消'),{handled:true});
+      await Consent.ensure(); entryGuard();
+      return await CloudDirect.tryon(modelImage, items, meta);
+    }
     return { image: null, mock: true };
   },
 
@@ -146,6 +166,15 @@ const AI = {
         const r = await this.operation("RECOMMEND", payload);
         if (r && Array.isArray(r.items) && r.items.length) return r;
       } catch (e) { throw e; }
+    } else if (window.AIConfig && AIConfig.get().apiKey && window.CloudDirect) {
+      try {
+        await Consent.ensure();
+        const r = await CloudDirect.recommend(payload.wardrobe, payload.around, payload.context);
+        if (r && Array.isArray(r.items) && r.items.length) return r;
+      } catch (e) {
+        if (e.handled) throw e;
+        console.warn('单机云端推荐失败，回退规则搭配:', e.message);
+      }
     }
     /* 本地模拟：与后端 recommend.js 的 ruleMatch 同口径——
        有锚点单品时按它的性别过滤（系统款不跨性别混搭），无锚点才用偏好；

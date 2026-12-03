@@ -1,22 +1,23 @@
 require('./ai/config');
 const express=require('express'),path=require('node:path');
 const {db}=require('./database'),state=require('./state'),jobs=require('./jobs'),auth=require('./auth'),config=require('./ai/config');
-const control=require('./ai-control'),ai=require('./ai-service'),media=require('./media'),sync=require('./sync-v2'),actions=require('./actions');
+const control=require('./ai-control'),ai=require('./ai-service'),media=require('./media'),sync=require('./sync-v2'),actions=require('./actions'),cloud=require('./ai/cloud-gateway');
 const app=express(),publicDir=path.resolve(__dirname,'../www');
 const allow=new Set(['https://localhost','http://localhost',...(process.env.ALLOWED_ORIGINS||'').split(',').map(s=>s.trim()).filter(Boolean)]);
 app.disable('x-powered-by');
 // Only explicit proxy CIDRs are accepted; never trust arbitrary forwarded headers.
 if(process.env.TRUST_PROXY)app.set('trust proxy',process.env.TRUST_PROXY.split(',').map(x=>x.trim()));
 app.use((req,res,next)=>{const origin=req.headers.origin;
- if(origin&&allow.has(origin)){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Headers','Content-Type,Authorization,X-Sid,X-Page');res.setHeader('Access-Control-Allow-Methods','GET,POST,OPTIONS');}
+ if(origin&&allow.has(origin)){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Headers','Content-Type,Authorization,X-Sid,X-Page,X-AI-Provider,X-AI-Api-Key,X-AI-Base-Url,X-AI-Cutout-Key,X-AI-Vision-Model,X-AI-Image-Model,X-AI-Recommend-Model');res.setHeader('Access-Control-Allow-Methods','GET,POST,OPTIONS');}
  if(req.method==='OPTIONS')return res.sendStatus(origin&&allow.has(origin)?204:403);
  res.setHeader('X-Content-Type-Options','nosniff');if(req.path.startsWith('/api/'))res.setHeader('Cache-Control','no-store');next();});
 app.use(express.json({limit:'30mb'}));
 const route=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res)).catch(next);
 const token=req=>(req.headers.authorization||'').replace(/^Bearer\s+/i,'');
 function requireLogin(req,res,next){const email=auth.verifyToken(token(req));if(!email)return res.status(401).json({error:'请重新登录'});req.userEmail=email;next();}
-app.get('/api/health',(req,res)=>res.json({ok:true,service:'yixianzhi',syncVersion:2,dataVersion:3,demo:auth.demo,aiReady:require('./ai/local-gateway').capabilities().TRYON.available}));
-app.get('/api/ai/capabilities',(req,res)=>{const capabilities=require('./ai/local-gateway').capabilities();for(const kind of ['RECOMMEND','VALIDATE']){try{ai.configured(kind);capabilities[kind]={available:true,connectionVerified:false};}catch(e){capabilities[kind]={available:false,reason:e.message,connectionVerified:false};}}res.json({protocol:1,capabilities});});
+app.get('/api/health',(req,res)=>res.json({ok:true,service:'yixianzhi',syncVersion:2,dataVersion:3,demo:auth.demo,aiReady:require('./ai/local-gateway').capabilities().TRYON.available||cloud.capabilities(null).TRYON.available,byokSupported:true}));
+app.get('/api/ai/capabilities',route((req,res)=>{let byok=null;try{byok=cloud.parseByok(req.headers);}catch(e){return res.status(e.status||400).json({error:e.message});}const useCloudCaps=!!byok||(!process.env.LOCAL_AI_URL&&!!cloud.resolve(null));const capabilities=useCloudCaps?cloud.capabilities(byok):require('./ai/local-gateway').capabilities();for(const kind of useCloudCaps?['VALIDATE']:['RECOMMEND','VALIDATE']){try{ai.configured(kind,byok);capabilities[kind]={available:true,connectionVerified:false};}catch(e){capabilities[kind]={available:false,reason:e.message,connectionVerified:false};}}res.json({protocol:1,byokSupported:true,providers:Object.fromEntries(Object.entries(cloud.PROVIDERS).map(([k,v])=>[k,{label:v.label,visionModel:v.visionModel,imageModel:v.imageModel,recommendModel:v.recommendModel}])),capabilities});}));
+app.post('/api/ai/cloud/test',requireLogin,route(async(req,res)=>{const byok=cloud.parseByok(req.headers);res.json(await cloud.testConnection(byok));}));
 app.use(auth.router);
 app.post('/api/auth/logout',requireLogin,route((req,res)=>{auth.revoke(token(req));res.json({ok:true});}));
 app.post('/api/account/delete',requireLogin,route((req,res)=>{if(req.body.confirm!=='DELETE')throw control.fail('请确认注销账号');auth.confirmDeletion(req.userEmail,req.body.code);res.json(auth.remove(req.userEmail));}));
@@ -30,10 +31,10 @@ app.post('/api/sync/pull',requireLogin,requireDataVersion,route((req,res)=>res.j
 app.post('/api/sync/push',requireLogin,requireDataVersion,route((req,res)=>res.json(sync.push(req.userEmail,req.body))));
 app.post('/api/state/pull',requireLogin,route((req,res)=>{if(db.prepare('SELECT 1 FROM sync_migrations WHERE owner=?').get(req.userEmail))throw control.fail('请更新 App 后使用增量同步',426);res.json(state.pull(req.userEmail));}));
 app.post('/api/state/push',requireLogin,route((req,res)=>{if(req.body.schemaVersion!==1)throw control.fail('不支持的数据版本');res.json(state.push(req.userEmail,req.body.state,req.body.expectedVersion));}));
-app.post('/api/ai/operations',requireLogin,route((req,res)=>res.status(202).json(actions.run(req.userEmail,req.body.actionId,{...req.body,path:req.path},()=>ai.start(req.userEmail,req.body.kind,req.body.input||{},!!req.body.retry)))));
+app.post('/api/ai/operations',requireLogin,route((req,res)=>{const byok=cloud.parseByok(req.headers);res.status(202).json(actions.run(req.userEmail,req.body.actionId,{...req.body,path:req.path},()=>ai.start(req.userEmail,req.body.kind,req.body.input||{},!!req.body.retry,byok)));}));
 app.get('/api/ai/operations',requireLogin,route((req,res)=>res.json({operations:db.prepare('SELECT id FROM ai_operations WHERE owner=? ORDER BY created_at DESC LIMIT 100').all(req.userEmail).map(r=>ai.result(req.userEmail,r.id))})));
 app.get('/api/ai/operations/:id',requireLogin,route((req,res)=>res.json(ai.result(req.userEmail,req.params.id))));
-app.post('/api/ai/operations/:id/retry',requireLogin,route((req,res)=>res.status(202).json(actions.run(req.userEmail,req.body.actionId,{...req.body,path:req.path},()=>ai.retry(req.userEmail,req.params.id)))));
+app.post('/api/ai/operations/:id/retry',requireLogin,route((req,res)=>{const byok=cloud.parseByok(req.headers);res.status(202).json(actions.run(req.userEmail,req.body.actionId,{...req.body,path:req.path},()=>ai.retry(req.userEmail,req.params.id,byok)));}));
 function readySplit(req,res,next){try{if(typeof req.body.image==='string'&&req.body.image.startsWith('media:'))media.validateRefs(req.userEmail,req.body.image);else state.decodeImage(req.body.image);next();}catch(e){next(e);}}
 app.post('/api/segment/start',requireLogin,route((req,res)=>res.json(actions.run(req.userEmail,req.body.actionId,{...req.body,path:req.path},()=>{if(typeof req.body.image!=='string')throw control.fail('缺少图片');return jobs.start(req.userEmail,req.body.image,req.body.requestId,null,!!req.body.retry);}))));
 app.post('/api/segment/result',requireLogin,route((req,res)=>res.json(jobs.result(req.userEmail,req.body.jobId,req.body.got))));

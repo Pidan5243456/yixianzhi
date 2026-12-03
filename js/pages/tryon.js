@@ -77,7 +77,7 @@
   function setLoading(on) {
     $('#genLoading').classList.toggle('show',on);
     $('#btnGenerate').disabled=on||(!AppAPI.demo&&!aiCaps.TRYON?.available);$('#btnGenerate').title=aiCaps.TRYON?.reason||'';
-    $('#btnGenerate').textContent=on?'处理中…':AppAPI.demo?'保存拼图':aiCaps.TRYON?.available?'生成试穿':'试穿暂不可用';
+    $('#btnGenerate').textContent=on?'处理中…':aiCaps.TRYON?.available?'生成试穿':AppAPI.demo?'保存拼图':'试穿暂不可用';
     $('#previewKind').textContent=genImage?'AI 试穿效果':'搭配拼图';contextLabel();
   }
 
@@ -189,7 +189,7 @@
       await LocalState.prepare(async()=>{
         if(mock&&AppAPI.demo)image=await composeSnapshot(snapshot.model.dataUrl||snapshot.base,null,snapshot.items);
         if(!current())return;
-        if(AppAPI.demo){const id='h_'+crypto.randomUUID();Store.set({history:[{id,outfitId:snapshot.outfitId,modelId:snapshot.model.id,items:snapshot.items.map(i=>i.id),time:snapshot.time,scene:'日常',image,kind:'collage'},...Store.get().history].slice(0,1000)});await LocalState.flush();}
+        if(AppAPI.demo){const id='h_'+crypto.randomUUID();Store.set({history:[{id,outfitId:snapshot.outfitId,modelId:snapshot.model.id,items:snapshot.items.map(i=>i.id),time:snapshot.time,scene:snapshot.context.scene||'日常',context:snapshot.context,image,kind:mock?'collage':'tryon'},...Store.get().history].slice(0,1000)});await LocalState.flush();}
         // Remote records arrive through sync; a deleted result must never be reinserted here.
       });
       if(!current())return;
